@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NeelFitness" />
+  <title>NeelFitness</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #141b29;
+      --text: #f3f6fc;
+      --muted: #9fb0c8;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --border: #263248;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 64px;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 18px 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+    h1 { margin: 0; font-size: 22px; }
+    h2 { margin: 0 0 10px; font-size: 17px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #10261b;
+      color: #86efac;
+      border: 1px solid #1f5c3a;
+    }
+    .badge.warn {
+      background: #2b1d12;
+      color: #fcd34d;
+      border-color: #6b451c;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea, select {
+      width: 100%;
+      font: inherit;
+      font-size: 16px;
+      background: #0d1320;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    button {
+      font: inherit;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 14px;
+      cursor: pointer;
+      background: var(--accent);
+      color: #052e16;
+    }
+    button.secondary { background: #22304a; color: var(--text); }
+    button.danger { background: #3b171b; color: #fca5a5; padding: 6px 10px; font-size: 12px; }
+    .entry {
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+    .entry:first-child { border-top: none; padding-top: 0; }
+    .entry pre {
+      white-space: pre-wrap;
+      margin: 6px 0 0;
+      font-family: inherit;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Header & Persistence Status -->
+    <div class="card row">
+      <div>
+        <h1>NeelFitness</h1>
+        <div class="muted">Offline-first workout & diet log</div>
+      </div>
+      <div id="statusBadge" class="badge">Checking storage…</div>
+    </div>
+
+    <!-- Log Entry Form -->
+    <div class="card">
+      <h2>Add Workout / Diet Log</h2>
+      <label for="daySelect">Split / Day</label>
+      <select id="daySelect">
+        <option value="Upper Body">Upper Body</option>
+        <option value="Lower Body">Lower Body</option>
+        <option value="Push">Push</option>
+        <option value="Pull">Pull</option>
+        <option value="Legs">Legs</option>
+        <option value="Diet & Supplements">Diet & Supplements</option>
+        <option value="Rest / Cardio">Rest / Cardio</option>
+      </select>
+
+      <label for="sessionTitle">Title (optional)</label>
+      <input id="sessionTitle" placeholder="e.g. Incline DB Press 30kg x 12" />
+
+      <label for="sessionNotes">Sets, Reps, Weight & Notes</label>
+      <textarea id="sessionNotes" placeholder="Write your workout, weights, or notes..."></textarea>
+
+      <div class="row" style="margin-top: 12px;">
+        <button id="saveBtn">Save Entry</button>
+        <span id="draftHint" class="muted"></span>
+      </div>
+    </div>
+
+    <!-- Saved Entries -->
+    <div class="card">
+      <div class="row" style="margin-bottom: 10px;">
+        <h2 style="margin:0;">Saved Entries (<span id="entryCount">0</span>)</h2>
+        <div class="row">
+          <button class="secondary" id="exportBtn" style="font-size:13px;padding:8px 11px;">Backup JSON</button>
+          <button class="secondary" id="importBtn" style="font-size:13px;padding:8px 11px;">Restore</button>
+          <input id="importFile" type="file" accept=".json,application/json" class="hidden" />
+        </div>
+      </div>
+      <div id="entriesList" class="muted">No entries saved yet.</div>
+    </div>
+
+    <!-- Storage Diagnostics -->
+    <div class="card">
+      <div class="muted" id="storageInfo">Storage: initializing…</div>
+      <div class="muted" style="margin-top:6px;">
+        Tip: On iPhone, tap <b>Share → Add to Home Screen</b> so iOS gives this app its own protected storage bucket.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DB_NAME = "neelfitness_db_v1";
+    const STORE_NAME = "app_state";
+    const STATE_KEY = "main";
+    const LS_KEY = "neelfitness_backup_v1";
+    const DRAFT_KEY = "neelfitness_draft_v1";
+
+    let state = { entries: [], updatedAt: null };
+    let db = null;
+    let isPersistent = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function setBadge(text, warn = false) {
+      const el = $("statusBadge");
+      el.textContent = text;
+      el.classList.toggle("warn", warn);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+      ));
+    }
+
+    // --- IndexedDB Layer ---
+    function openIDB() {
+      return new Promise((resolve, reject) => {
+        if (!("indexedDB" in window)) return reject(new Error("IndexedDB unavailable"));
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          if (!d.objectStoreNames.contains(STORE_NAME)) {
+            d.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbGet(key) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve(null);
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbPut(key, val) {
+      return new Promise((resolve, reject) => {
+        if (!db) return resolve();
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(val, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    // --- Combined Save (IndexedDB + localStorage mirror) ---
+    async function persistState() {
+      state.updatedAt = new Date().toISOString();
+      const serialized = JSON.stringify(state);
+      let savedSomewhere = false;
+
+      try {
+        localStorage.setItem(LS_KEY, serialized);
+        savedSomewhere = true;
+      } catch (e) {
+        console.warn("localStorage mirror failed:", e);
+      }
+
+      try {
+        if (db) {
+          await idbPut(STATE_KEY, state);
+          savedSomewhere = true;
+        }
+      } catch (e) {
+        console.warn("IndexedDB write failed:", e);
+      }
+
+      if (savedSomewhere) {
+        setBadge("Saved on device", !isPersistent);
+      } else {
+        setBadge("Save error", true);
+      }
+      updateStorageInfo();
+    }
+
+    async function loadState() {
+      let idbData = null;
+      let lsData = null;
+
+      try {
+        idbData = await idbGet(STATE_KEY);
+      } catch (e) {
+        console.warn("IDB load failed:", e);
+      }
+
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (raw) lsData = JSON.parse(raw);
+      } catch (e) {
+        console.warn("localStorage load failed:", e);
+      }
+
+      // Pick whichever copy has the newest updatedAt or more entries
+      if (idbData && lsData) {
+        const t1 = Date.parse(idbData.updatedAt || 0);
+        const t2 = Date.parse(lsData.updatedAt || 0);
+        state = t1 >= t2 ? idbData : lsData;
+      } else {
+        state = idbData || lsData || { entries: [], updatedAt: null };
+      }
+
+      if (!Array.isArray(state.entries)) state.entries = [];
+    }
+
+    // --- Draft auto-save so typing is never lost on phone lock ---
+    function saveDraft() {
+      const draft = {
+        day: $("daySelect").value,
+        title: $("sessionTitle").value,
+        notes: $("sessionNotes").value
+      };
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        $("draftHint").textContent = draft.notes || draft.title ? "Draft auto-saved" : "";
+      } catch {}
+    }
+
+    function restoreDraft() {
+      try {
+        const raw = localStorage.getItem(DRAFT_KEY);
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        if (d.day) $("daySelect").value = d.day;
+        if (d.title) $("sessionTitle").value = d.title;
+        if (d.notes) $("sessionNotes").value = d.notes;
+        if (d.notes || d.title) $("draftHint").textContent = "Draft restored";
+      } catch {}
+    }
+
+    function clearDraft() {
+      try { localStorage.removeItem(DRAFT_KEY); } catch {}
+      $("draftHint").textContent = "";
+    }
+
+    // --- Render ---
+    function renderEntries() {
+      $("entryCount").textContent = state.entries.length;
+      const box = $("entriesList");
+      if (!state.entries.length) {
+        box.textContent = "No entries saved yet.";
+        return;
+      }
+      box.innerHTML = state.entries
+        .slice()
+        .reverse()
+        .map((e) => `
+          <div class="entry">
+            <div class="row">
+              <div>
+                <strong>${escapeHtml(e.day)}</strong>
+                ${e.title ? ` — ${escapeHtml(e.title)}` : ""}
+                <div class="muted">${escapeHtml(e.date)}</div>
+              </div>
+              <button class="danger" onclick="deleteEntry('${escapeHtml(e.id)}')">Delete</button>
+            </div>
+            <pre>${escapeHtml(e.notes)}</pre>
+          </div>
+        `)
+        .join("");
+    }
+
+    window.deleteEntry = async function (id) {
+      if (!confirm("Delete this entry?")) return;
+      state.entries = state.entries.filter((e) => e.id !== id);
+      renderEntries();
+      await persistState();
+    };
+
+    function updateStorageInfo() {
+      const mode = db ? "IndexedDB + localStorage mirror" : "localStorage only";
+      const last = state.updatedAt ? new Date(state.updatedAt).toLocaleString() : "Never";
+      const pers = isPersistent ? "Protected (Persistent)" : "Standard (Add to Home Screen for protection)";
+      $("storageInfo").textContent = `Engine: ${mode} • Status: ${pers} • Last saved: ${last}`;
+    }
+
+    // --- Actions ---
+    $("saveBtn").addEventListener("click", async () => {
+      const day = $("daySelect").value;
+      const title = $("sessionTitle").value.trim();
+      const notes = $("sessionNotes").value.trim();
+      if (!notes && !title) return;
+
+      state.entries.push({
+        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        day,
+        title,
+        notes,
+        date: new Date().toLocaleString()
+      });
+
+      $("sessionTitle").value = "";
+      $("sessionNotes").value = "";
+      clearDraft();
+      renderEntries();
+      await persistState();
+    });
+
+    $("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `neelfitness-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $("importBtn").addEventListener("click", () => $("importFile").click());
+    $("importFile").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!Array.isArray(parsed.entries)) throw new Error("Invalid backup file");
+        state = parsed;
+        renderEntries();
+        await persistState();
+        alert(`Restored ${state.entries.length} entries.`);
+      } catch (err) {
+        alert("Could not restore: " + err.message);
+      }
+      e.target.value = "";
+    });
+
+    ["daySelect", "sessionTitle", "sessionNotes"].forEach((id) => {
+      $(id).addEventListener("input", saveDraft);
+    });
+
+    // Flush saves when iPhone app goes to background or screen locks
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        saveDraft();
+        persistState();
+      }
+    });
+
+    // --- Boot ---
+    (async function init() {
+      try {
+        db = await openIDB();
+      } catch (e) {
+        console.warn("IDB unavailable, using localStorage fallback:", e);
+      }
+
+      if (navigator.storage && navigator.storage.persist) {
+        try {
+          isPersistent = await navigator.storage.persist();
+        } catch {}
+      }
+
+      await loadState();
+      restoreDraft();
+      renderEntries();
+      setBadge("Saved on device", !isPersistent);
+      updateStorageInfo();
+    })();
+  </script>
+</body>
+</html>
